@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LACT — веб-управление GPU</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; display: flex; min-height: 100vh;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0f1115; color: #e6e9ef;
+  }
+  nav {
+    width: 200px; flex-shrink: 0; background: #15181f; border-right: 1px solid #262b36;
+    padding: 16px 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  }
+  nav h1 { font-size: 15px; margin: 0 0 18px; padding: 0 8px; }
+  nav .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; display: inline-block; margin-right: 6px; }
+  nav button {
+    display: block; width: 100%; text-align: left; background: none; border: none; color: #c3cad9;
+    padding: 9px 10px; border-radius: 7px; cursor: pointer; font-size: 14px; margin-bottom: 2px;
+  }
+  nav button:hover { background: #1d212b; }
+  nav button.active { background: #2563eb; color: #fff; }
+  .content { flex: 1; padding: 20px 24px; min-width: 0; }
+  header.top {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+  }
+  header.top .muted { font-size: 13px; }
+  select, input, button {
+    background: #1e222b; color: #e6e9ef; border: 1px solid #333a47;
+    border-radius: 6px; padding: 7px 10px; font-size: 14px;
+  }
+  input[type=number] { width: 110px; }
+  input[type=text] { width: 180px; }
+  button { cursor: pointer; }
+  button:hover { background: #272d3a; }
+  button.primary { background: #2563eb; border-color: #2563eb; font-weight: 600; }
+  button.primary:hover { background: #1d4ed8; }
+  button.green { background: #16a34a; border-color: #16a34a; font-weight: 600; }
+  button.green:hover { background: #15803d; }
+  button.red { background: #dc2626; border-color: #dc2626; font-weight: 600; }
+  button.red:hover { background: #b91c1c; }
+  .muted { color: #8b93a5; }
+  .card { background: #161920; border: 1px solid #262b36; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: #c3cad9; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: #1b1f28; border: 1px solid #262b36; border-radius: 8px; padding: 10px 12px; }
+  .stat .label { font-size: 12px; color: #8b93a5; }
+  .stat .value { font-size: 19px; font-weight: 600; margin-top: 2px; }
+  .stat .sub { font-size: 12px; color: #6b7280; }
+  .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 12px; color: #8b93a5; }
+  .fancurve-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none;
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal {
+    background: #1b1f28; border: 1px solid #333a47; border-radius: 10px;
+    padding: 24px; max-width: 460px; width: 92%;
+  }
+  .modal h3 { margin: 0 0 8px; }
+  .modal .count { font-size: 40px; font-weight: 700; color: #fbbf24; text-align: center; margin: 12px 0; }
+  .modal-buttons { display: flex; gap: 10px; justify-content: center; }
+  .error { background: #3f1d1d; border: 1px solid #7f1d1d; color: #fecaca; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; }
+  .ok { background: #123524; border: 1px solid #166534; color: #bbf7d0; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; }
+  .hidden { display: none !important; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #262b36; vertical-align: middle; }
+  th { color: #8b93a5; font-weight: 500; }
+  .tag { font-size: 11px; background: #263041; color: #93c5fd; padding: 2px 8px; border-radius: 10px; }
+  .tag.active { background: #123524; color: #4ade80; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .chart-box { background: #1b1f28; border: 1px solid #262b36; border-radius: 8px; padding: 10px; }
+  .chart-box .t { font-size: 12px; color: #8b93a5; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .chart-box .tv { color: #e6e9ef; font-weight: 600; }
+  canvas { width: 100%; height: 130px; display: block; }
+  .vf-canvas { height: 280px; touch-action: none; cursor: crosshair; }
+  .flex { display: flex; gap: 8px; align-items: center; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .progress { width: 100%; height: 6px; background: #262b36; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .progress > div { height: 100%; background: #2563eb; width: 0%; }
+  .kv { display: grid; grid-template-columns: 240px 1fr; gap: 6px 16px; font-size: 14px; }
+  .kv dt { color: #8b93a5; margin: 0; }
+  .kv dd { margin: 0; }
+  @media (max-width: 700px) { body { flex-direction: column; } nav { width: 100%; height: auto; position: static; } }
+</style>
+</head>
+<body>
+<nav>
+  <h1>LACT <span class="dot" id="statusDot"></span></h1>
+  <button data-page="monitor" class="active" onclick="goto('monitor')">Мониторинг</button>
+  <button data-page="info" onclick="goto('info')">Информация</button>
+  <button data-page="oc" onclick="goto('oc')">Разгон</button>
+  <button data-page="thermals" onclick="goto('thermals')">Термоконтроль</button>
+  <button data-page="profiles" onclick="goto('profiles')">Профили</button>
+</nav>
+
+<div class="content">
+  <header class="top">
+    <select id="gpuSelect" onchange="onGpuChange()"><option value="">— загрузка —</option></select>
+    <label class="muted" style="font-size:12px;display:flex;align-items:center;gap:5px">
+      <input type="checkbox" id="applyAll" checked> ко всем GPU
+    </label>
+    <span class="muted" id="hostInfo"></span>
+    <span class="spacer" style="flex:1"></span>
+    <span class="muted" id="clock"></span>
+  </header>
+
+  <div id="errorBox" class="error hidden"></div>
+  <div id="okBox" class="ok hidden"></div>
+
+  <!-- МОНИТОРИНГ -->
+  <section class="page active" id="page-monitor">
+    <div class="card">
+      <h2>Текущие показатели</h2>
+      <div class="grid" id="statsGrid"></div>
+      <div id="throttleBox" class="hidden" style="margin-top:12px">
+        <b class="muted">Троттлинг:</b> <span id="throttleText" style="color:#fca5a5"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Графики (последние ~5 мин)</h2>
+      <div class="charts" id="charts"></div>
+    </div>
+  </section>
+
+  <!-- ИНФОРМАЦИЯ -->
+  <section class="page" id="page-info">
+    <div class="card"><h2>Информация о GPU</h2><dl class="kv" id="infoList"></dl></div>
+  </section>
+
+  <!-- РАЗГОН -->
+  <section class="page" id="page-oc">
+    <div class="card"><h2>Разгон</h2><div id="ocForm"></div></div>
+    <div class="card">
+      <h2>V/F-кривая (NVIDIA)</h2>
+      <p class="muted" style="font-size:12px;margin:0 0 8px">
+        Тяни точки кривой по вертикали, чтобы задать частоту для нужного вольтажа
+        (X — вольтаж мВ, Y — частота МГц). Серый пунктир — базовая кривая.
+      </p>
+      <div class="row" style="margin-top:8px">
+        <input type="number" id="vfShift" value="-200" step="1" style="width:90px">
+        <button onclick="shiftVf()">Сдвиг всей кривой</button>
+        <span class="muted" style="font-size:12px">сдвигает все точки на N МГц (как offset GPU по p-state)</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" onclick="saveVf()">Применить кривую</button>
+        <button onclick="resetVf()">Сбросить к базовой</button>
+        <label class="muted" style="font-size:13px;display:flex;align-items:center;gap:5px">
+          <input type="checkbox" id="vfFlatten" checked> Плоско вправо
+        </label>
+        <span class="muted" style="font-size:12px" id="vfHint"></span>
+      </div>
+      <canvas class="vf-canvas" id="vfCanvas"></canvas>
+      <div class="muted" id="vfReadout" style="font-size:14px;margin-top:6px;min-height:18px"></div>
+      <div style="overflow-x:auto;margin-top:10px"><table id="vfTable"></table></div>
+    </div>
+  </section>
+
+  <!-- ТЕРМОКОНТРОЛЬ -->
+  <section class="page" id="page-thermals">
+    <div class="card"><h2>Вентилятор и температуры</h2><div id="thermalForm"></div></div>
+  </section>
+
+  <!-- ПРОФИЛИ -->
+  <section class="page" id="page-profiles">
+    <div class="card">
+      <h2>Профили</h2>
+      <div class="row">
+        <label class="flex"><input type="checkbox" id="autoSwitch" onchange="setAutoSwitch()"> Автопереключение профилей</label>
+      </div>
+      <table><thead><tr><th>Профиль</th><th></th></tr></thead><tbody id="profilesBody"></tbody></table>
+      <div class="row" style="margin-top:12px">
+        <input type="text" id="newProfileName" placeholder="Имя нового профиля">
+        <button class="primary" onclick="createProfile()">Создать</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-bg" id="confirmModal">
+  <div class="modal">
+    <h3>Подтвердить применение настроек?</h3>
+    <p class="muted" style="font-size:13px">Настройки применены. Если система стабильна — подтверди, иначе они откатятся автоматически.</p>
+    <div class="count" id="confirmCount">5</div>
+    <div class="modal-buttons">
+      <button class="green" onclick="resolveConfirm(true)">Подтвердить</button>
+      <button class="red" onclick="resolveConfirm(false)">Откатить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentGpu = null, statsTimer = null, confirmTimer = null, pendingConfirm = false;
+const HISTORY_LEN = 150;
+const series = {
+  tempGpu: { label: "GPU °C", color: "#f87171", data: [] },
+  tempVram: { label: "VRAM °C", color: "#f472b6", data: [] },
+  tempHot: { label: "Hotspot °C", color: "#fb923c", data: [] },
+  power: { label: "Мощность Вт", color: "#4ade80", data: [] },
+  core: { label: "Ядро МГц", color: "#c084fc", data: [] },
+  fan: { label: "Вентилятор %", color: "#fbbf24", data: [] },
+};
+
+function goto(p) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.page === p));
+  document.querySelectorAll(".page").forEach(el => el.classList.toggle("active", el.id === "page-" + p));
+  if (p === "oc") setTimeout(drawVf, 0);
+}
+function setDot(ok) { document.getElementById("statusDot").style.background = ok ? "#4ade80" : "#ef4444"; }
+function flash(el, msg) { el.textContent = msg; el.classList.remove("hidden"); setTimeout(() => el.classList.add("hidden"), 4000); }
+function showErr(m) { flash(document.getElementById("errorBox"), m); }
+function showOk(m) { flash(document.getElementById("okBox"), m); }
+function fmt(v, s = "") { return (v === null || v === undefined) ? "—" : Number(v).toLocaleString("ru-RU") + s; }
+function fmtB(b) { return b ? (b / 1024 / 1024 / 1024).toFixed(1) + " ГБ" : "—"; }
+
+async function api(command, args = {}) {
+  const payload = { command };
+  if (Object.keys(args).length) payload.args = args;
+  const res = await fetch("/api", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (res.status === 401) { showErr("Нет доступа: неверный логин/пароль"); throw new Error("401"); }
+  const obj = await res.json();
+  if (obj.status !== "ok") { showErr(String(obj.data || "ошибка API")); throw new Error(obj.data); }
+  return obj.data;
+}
+function num(id) { const v = document.getElementById(id).value.trim(); return v === "" ? null : Number(v); }
+
+async function boot() {
+  setInterval(() => { document.getElementById("clock").textContent = new Date().toLocaleTimeString("ru-RU"); }, 1000);
+  try {
+    const info = await api("system_info");
+    document.getElementById("hostInfo").textContent = `${info.distro || ""} • LACT ${info.version || ""} • ${location.hostname}`;
+  } catch (e) {}
+  try {
+    const devs = await api("list_devices");
+    const sel = document.getElementById("gpuSelect");
+    sel.innerHTML = "";
+    for (const d of devs) {
+      const o = document.createElement("option");
+      o.value = d.id; o.textContent = `${d.name} [${d.id.split("-")[0]}]`;
+      sel.appendChild(o);
+    }
+    setDot(true);
+    if (devs.length) { sel.value = devs[0].id; onGpuChange(); }
+  } catch (e) { setDot(false); }
+}
+
+async function onGpuChange() {
+  currentGpu = document.getElementById("gpuSelect").value;
+  document.getElementById("errorBox").classList.add("hidden");
+  if (statsTimer) clearInterval(statsTimer);
+  if (!currentGpu) return;
+  goto("monitor");
+  await Promise.all([loadStats(), loadInfo(), loadConfig(), loadProfiles()]);
+  statsTimer = setInterval(loadStats, 2000);
+}
+
+/* ---------- МОНИТОРИНГ ---------- */
+async function loadStats() {
+  if (!currentGpu) return;
+  try {
+    const s = await api("device_stats", { id: currentGpu });
+    setDot(true);
+    renderStats(s); pushHistory(s); renderCharts();
+  } catch (e) { setDot(false); }
+}
+
+function renderStats(s) {
+  const g = document.getElementById("statsGrid");
+  const cards = [];
+  cards.push(["Загрузка GPU", fmt(s.busy_percent, "%")]);
+  if (s.temps) for (const [name, t] of Object.entries(s.temps)) {
+    if (name.includes("Chip")) continue;
+    cards.push([name, fmt(t.current, "°C"), t.crit ? "кр. " + Math.round(t.crit) + "°" : ""]);
+  }
+  cards.push(["Потребление", fmt(s.power?.current, " Вт"), "лимит " + fmt(s.power?.cap_current, " Вт")]);
+  cards.push(["Ядро", fmt(s.clockspeed?.gpu_clockspeed, " МГц")]);
+  cards.push(["Память", fmt(s.clockspeed?.vram_clockspeed, " МГц")]);
+  cards.push(["Напряжение", fmt(s.voltage?.gpu, " мВ")]);
+  const vramPct = s.vram?.used && s.vram?.total ? Math.round(s.vram.used / s.vram.total * 100) + "%" : "—";
+  cards.push(["VRAM", vramPct, fmtB(s.vram?.used) + " / " + fmtB(s.vram?.total)]);
+  cards.push(["Вентилятор", s.fan?.pwm_current ? Math.round(s.fan.pwm_current / 255 * 100) + "%" : "—",
+              s.fan?.speed_current ? s.fan.speed_current + " об/мин" : ""]);
+  cards.push(["PowerMizer", s.active_power_mizer_mode || "—"]);
+  g.innerHTML = "";
+  for (const [label, val, sub] of cards) {
+    const el = document.createElement("div");
+    el.className = "stat";
+    el.innerHTML = `<div class="label">${label}</div><div class="value">${val}</div>` +
+      (sub ? `<div class="sub">${sub}</div>` : "");
+    g.appendChild(el);
+  }
+  const tb = document.getElementById("throttleBox");
+  const keys = Object.keys(s.throttle_info || {});
+  if (keys.length) {
+    tb.classList.remove("hidden");
+    document.getElementById("throttleText").textContent =
+      keys.map(k => `${k}: ${(s.throttle_info[k] || []).join(", ")}`).join("; ");
+  } else tb.classList.add("hidden");
+}
+
+function pushHistory(s) {
+  series.power.data.push(s.power?.current ?? null);
+  series.core.data.push(s.clockspeed?.gpu_clockspeed ?? null);
+  const fanPct = s.fan?.pwm_current ? Math.round(s.fan.pwm_current / 255 * 100) : null;
+  series.fan.data.push(fanPct);
+  series.tempGpu.data.push(s.temps?.GPU?.current ?? null);
+  series.tempVram.data.push(s.temps?.VRAM?.current ?? null);
+  const hot = Object.keys(s.temps || {}).find(k => /hotspot/i.test(k));
+  series.tempHot.data.push(hot ? s.temps[hot].current : null);
+  for (const k of Object.keys(series)) if (series[k].data.length > HISTORY_LEN) series[k].data.shift();
+}
+
+function renderCharts() {
+  const wrap = document.getElementById("charts");
+  const names = Object.keys(series);
+  if (wrap.children.length !== names.length) {
+    wrap.innerHTML = "";
+    for (const k of names) {
+      const box = document.createElement("div");
+      box.className = "chart-box";
+      box.innerHTML = `<div class="t"><span class="tt">${series[k].label}</span><span class="tv"></span></div><canvas data-series="${k}"></canvas>`;
+      wrap.appendChild(box);
+    }
+  }
+  for (const k of names) {
+    const cv = wrap.querySelector(`canvas[data-series="${k}"]`);
+    if (!cv) continue;
+    const box = cv.parentNode;
+    const tv = box.querySelector(".tv");
+    const d = series[k].data;
+    const vals = d.filter(v => v !== null);
+    if (!vals.length) { tv.textContent = "—"; continue; }
+    tv.textContent = fmt(vals[vals.length - 1], "");
+
+    const dpr = devicePixelRatio;
+    const w = cv.width = cv.clientWidth * dpr, h = cv.height = cv.clientHeight * dpr;
+    const ctx = cv.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = (10 * dpr) + "px system-ui";
+    const padL = 36 * dpr, padR = 8 * dpr, padT = 6 * dpr, padB = 18 * dpr;
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const pad = Math.max((max - min) * 0.08, 1);
+    const lo = min - pad, hi = max + pad;
+
+    ctx.textAlign = "right";
+    for (let i = 0; i <= 3; i++) {
+      const v = lo + (hi - lo) * i / 3;
+      const yy = h - padB - (i / 3) * (h - padT - padB);
+      ctx.strokeStyle = "#262b36"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+      const lab = Math.round(v * 10) / 10;
+      ctx.fillStyle = "#8b93a5";
+      ctx.fillText(lab, padL - 4 * dpr, yy + 3 * dpr);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#6b7280";
+    ctx.fillText("5 мин", padL, h - 6 * dpr);
+    ctx.fillText("2.5 мин", padL + (w - padL - padR) / 2, h - 6 * dpr);
+    ctx.fillText("сейчас", w - padR, h - 6 * dpr);
+
+    ctx.beginPath();
+    let first = true;
+    d.forEach((v, i) => {
+      const x = padL + (i / (HISTORY_LEN - 1)) * (w - padL - padR);
+      const y = v === null ? -1 : h - padB - ((v - lo) / (hi - lo)) * (h - padT - padB);
+      if (v === null) { first = true; return; }
+      if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = series[k].color; ctx.lineWidth = 2 * dpr; ctx.stroke();
+
+    const lv = d[d.length - 1];
+    if (lv !== null) {
+      const lx = padL + ((d.length - 1) / (HISTORY_LEN - 1)) * (w - padL - padR);
+      const ly = h - padB - ((lv - lo) / (hi - lo)) * (h - padT - padB);
+      ctx.beginPath(); ctx.arc(lx, ly, 3 * dpr, 0, Math.PI * 2);
+      ctx.fillStyle = series[k].color; ctx.fill();
+    }
+  }
+}
+
+/* ---------- ИНФОРМАЦИЯ ---------- */
+async function loadInfo() {
+  try {
+    const info = await api("device_info", { id: currentGpu });
+    const list = [];
+    const apiInfo = info.api_info || {};
+    list.push(["GPU", info.drm_info?.device_name || "Unknown"]);
+    const pci = info.pci_info || {};
+    list.push(["Производитель", pci.subsystem_pci_info?.vendor || "—"]);
+    list.push(["Модель карты", pci.subsystem_pci_info?.model || "—"]);
+    list.push(["Драйвер", info.driver || "—"]);
+    list.push(["VBIOS", info.vbios_version || "—"]);
+    list.push(["VRAM", fmtB(apiInfo.vram_size_bytes)]);
+    list.push(["Семейство", apiInfo.family_name || "—"]);
+    list.push(["ASIC", apiInfo.asic_name || "—"]);
+    list.push(["CUDA/SM", apiInfo.cuda_cores ? fmt(apiInfo.cuda_cores) : (apiInfo.sm_count ? fmt(apiInfo.sm_count) + " SM" : "—")]);
+    list.push(["ROP", apiInfo.rop_count ? fmt(apiInfo.rop_count) : "—"]);
+    list.push(["Тип памяти", apiInfo.vram_type || "—"]);
+    list.push(["Производитель памяти", apiInfo.vram_vendor || "—"]);
+    if (info.link_info) {
+      const l = info.link_info;
+      list.push(["Шина", `${l.current_speed || "?"} GT/s, ${l.current_width ? "x" + l.current_width : "?"}`]);
+    }
+    list.push(["Resizable BAR", apiInfo.resizeable_bar ? "Вкл" : "—"]);
+    if (info.flags?.length) list.push(["Флаги", info.flags.join(", ")]);
+    const dl = document.getElementById("infoList");
+    dl.innerHTML = "";
+    for (const [k, v] of list) {
+      dl.innerHTML += `<dt>${k}</dt><dd>${v}</dd>`;
+    }
+  } catch (e) {}
+}
+
+/* ---------- КОНФИГ (общий) ---------- */
+let gpuConfig = null;
+
+function fieldRow(label, inputHtml) {
+  return `<div class="field"><label>${label}</label>${inputHtml}</div>`;
+}
+function numInput(id, placeholder = "") {
+  return `<input type="number" id="${id}" placeholder="${placeholder}">`;
+}
+
+async function loadConfig() {
+  try {
+    const [c, clocks, stats] = await Promise.all([
+      api("get_gpu_config", { id: currentGpu }),
+      api("device_clocks_info", { id: currentGpu }).catch(() => null),
+      api("device_stats", { id: currentGpu }).catch(() => null),
+    ]);
+    gpuConfig = c;
+    renderOc(c, clocks, stats);
+    renderThermals(c);
+    renderVfFromClocks(clocks);
+  } catch (e) {}
+}
+
+function renderOc(c, clocks, stats) {
+  const t = clocks?.table?.type === "nvidia" ? clocks.table.value : null;
+  const vboost = t?.voltage_boost;
+  const pcap = stats?.power;
+  const el = document.getElementById("ocForm");
+  el.innerHTML = `
+    <div class="row">
+      ${fieldRow("Ограничение мощности, Вт", numInput("ocPower") + `<span class="muted" style="font-size:12px" id="ocPowerHint"></span>`)}
+      ${fieldRow("Мин. ядро, МГц", numInput("ocMinCore"))}
+      ${fieldRow("Макс. ядро, МГц", numInput("ocMaxCore"))}
+      ${fieldRow("Мин. память, МГц", numInput("ocMinMem"))}
+      ${fieldRow("Макс. память, МГц", numInput("ocMaxMem"))}
+    </div>
+    <div class="row">
+      ${fieldRow("Voltage boost, %", numInput("ocVoltBoost"))}
+      ${fieldRow("PowerMizer (NVIDIA)", `<select id="ocPowerMizer"></select>`)}
+    </div>
+    <div class="row">
+      <button class="primary" onclick="saveOc()">Сохранить и применить</button>
+      <span class="muted" style="font-size:12px" id="ocHint"></span>
+    </div>`;
+
+  document.getElementById("ocPower").value = c.power_cap ?? "";
+  if (pcap) document.getElementById("ocPowerHint").textContent =
+    `диапазон ${fmt(pcap.cap_min, "–")}…${fmt(pcap.cap_max)} Вт, по умолчанию ${fmt(pcap.cap_default)}`;
+  document.getElementById("ocMinCore").value = c.min_core_clock ?? "";
+  document.getElementById("ocMaxCore").value = c.max_core_clock ?? "";
+  document.getElementById("ocMinMem").value = c.min_memory_clock ?? "";
+  document.getElementById("ocMaxMem").value = c.max_memory_clock ?? "";
+  const vb = c.voltage_boost ?? t?.voltage_boost?.current;
+  document.getElementById("ocVoltBoost").value = vb ?? "";
+
+  const pmSel = document.getElementById("ocPowerMizer");
+  const modes = ["Auto", "Adaptive", "PreferMaximumPerformance", "PreferConsistentPerformance"];
+  pmSel.innerHTML = "";
+  for (const m of modes) { const o = document.createElement("option"); o.value = m; o.textContent = m; pmSel.appendChild(o); }
+  pmSel.value = c.power_mizer_mode || "Auto";
+  document.getElementById("ocHint").textContent =
+    "Пустое поле = не менять/сбросить. На NVIDIA мин. и макс. часы задаются вместе.";
+}
+
+async function collectClocks() {
+  const cfg = JSON.parse(JSON.stringify(gpuConfig));
+  cfg.power_cap = num("ocPower");
+  cfg.min_core_clock = num("ocMinCore");
+  cfg.max_core_clock = num("ocMaxCore");
+  cfg.min_memory_clock = num("ocMinMem");
+  cfg.max_memory_clock = num("ocMaxMem");
+  const vb = num("ocVoltBoost");
+  cfg.voltage_boost = vb === null ? undefined : vb;
+  cfg.power_mizer_mode = document.getElementById("ocPowerMizer").value || null;
+  delete cfg.gpu_clock_offsets; delete cfg.mem_clock_offsets;
+  delete cfg.fan_control_enabled; delete cfg.fan_control_settings;
+  return cfg;
+}
+
+async function saveOc() {
+  if (!gpuConfig) return;
+  hideErrBox();
+  const cfg = await collectClocks();
+  try {
+    if (document.getElementById("applyAll")?.checked) {
+      await applyToTargets(cfg);
+      showOk("Настройки разгона применены ко всем GPU.");
+      await loadConfig();
+    } else {
+      const timer = await api("set_gpu_config", { id: currentGpu, config: cfg });
+      openConfirm(timer);
+    }
+  } catch (e) {}
+}
+function hideErrBox() { document.getElementById("errorBox").classList.add("hidden"); }
+
+async function gpuTargets() {
+  if (!document.getElementById("applyAll")?.checked) return [currentGpu];
+  try {
+    const devs = await api("list_devices");
+    const nvidia = devs.filter(d => /^10de/i.test(d.id)).map(d => d.id);
+    return nvidia.length ? nvidia : [currentGpu];
+  } catch { return [currentGpu]; }
+}
+
+async function applyToTargets(cfg) {
+  const targets = await gpuTargets();
+  const timers = [];
+  for (const id of targets) {
+    const timer = await api("set_gpu_config", { id, config: cfg });
+    await api("confirm_pending_config", { command: "confirm" });
+    timers.push(timer);
+  }
+  return timers[0];
+}
+
+/* ---------- ТЕРМОКОНТРОЛЬ ---------- */
+function renderThermals(c) {
+  const el = document.getElementById("thermalForm");
+  const fs = c.fan_control_settings || {};
+  const curve = fs.curve || {};
+  const curveRows = Object.keys(curve).sort((a, b) => a - b)
+    .map(t => curveRowHtml(t, curve[t])).join("") || curveRowHtml(50, 0.5);
+  el.innerHTML = `
+    <div class="row">
+      <label class="flex"><input type="checkbox" id="fanEnable"> Управление вентилятором</label>
+    </div>
+    <div id="fanBody" class="hidden">
+      <div class="row">
+        ${fieldRow("Режим", `<select id="fanMode"><option value="curve">Кривая</option><option value="static">Фиксированная скорость</option></select>`)}
+        <div class="field hidden" id="fanStaticBox">
+          <label>Скорость (0–1)</label><input type="number" id="fanStatic" step="0.01" min="0" max="1">
+        </div>
+        ${fieldRow("Задержка торможения, мс", numInput("fanSpin"))}
+        ${fieldRow("Порог изменения, °C", numInput("fanThresh"))}
+      </div>
+      <div>
+        <div class="muted" style="font-size:12px;margin-bottom:6px">Кривая: температура °C → скорость 0–1</div>
+        <div id="fanCurveRows">${curveRows}</div>
+        <button onclick="addCurveRow()" style="margin-top:6px">+ Добавить точку</button>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" onclick="saveThermals()">Сохранить и применить</button>
+        <span class="muted" style="font-size:12px" id="fanHint"></span>
+      </div>
+    </div>`;
+
+  document.getElementById("fanEnable").checked = !!c.fan_control_enabled;
+  document.getElementById("fanMode").value = fs.mode || "curve";
+  document.getElementById("fanStatic").value = fs.static_speed ?? "";
+  document.getElementById("fanSpin").value = fs.spindown_delay_ms ?? "";
+  document.getElementById("fanThresh").value = fs.change_threshold ?? "";
+  onFanToggle();
+}
+
+function curveRowHtml(t = "", sp = "") {
+  return `<div class="fancurve-row">
+    <input type="number" class="cv-temp" placeholder="°C" style="width:90px" value="${t}">
+    <input type="number" class="cv-speed" placeholder="0–1" step="0.01" min="0" max="1" style="width:90px" value="${sp}">
+    <button onclick="this.parentNode.remove()">✕</button>
+  </div>`;
+}
+function addCurveRow() {
+  document.getElementById("fanCurveRows").insertAdjacentHTML("beforeend", curveRowHtml());
+}
+function onFanToggle() {
+  const on = document.getElementById("fanEnable").checked;
+  document.getElementById("fanBody").classList.toggle("hidden", !on);
+  const mode = document.getElementById("fanMode").value;
+  document.getElementById("fanStaticBox").classList.toggle("hidden", mode !== "static");
+}
+
+async function saveThermals() {
+  if (!gpuConfig) return;
+  hideErrBox();
+  const cfg = JSON.parse(JSON.stringify(gpuConfig));
+  cfg.fan_control_enabled = document.getElementById("fanEnable").checked;
+  if (cfg.fan_control_enabled) {
+    const fs = cfg.fan_control_settings || {};
+    fs.mode = document.getElementById("fanMode").value;
+    if (fs.mode === "static") fs.static_speed = num("fanStatic");
+    fs.spindown_delay_ms = num("fanSpin");
+    fs.change_threshold = num("fanThresh");
+    const curve = {};
+    for (const r of document.querySelectorAll(".fancurve-row")) {
+      const t = r.querySelector(".cv-temp").value.trim();
+      const sp = r.querySelector(".cv-speed").value.trim();
+      if (t !== "" && sp !== "") curve[t] = Number(sp);
+    }
+    fs.curve = curve;
+    cfg.fan_control_settings = fs;
+  } else {
+    delete cfg.fan_control_settings;
+  }
+  delete cfg.power_cap; delete cfg.min_core_clock; delete cfg.max_core_clock;
+  delete cfg.min_memory_clock; delete cfg.max_memory_clock;
+  delete cfg.voltage_boost; delete cfg.power_mizer_mode;
+  delete cfg.gpu_clock_offsets; delete cfg.mem_clock_offsets;
+  try {
+    const timer = await api("set_gpu_config", { id: currentGpu, config: cfg });
+    openConfirm(timer);
+  } catch (e) {}
+}
+
+/* ---------- V/F-КРИВАЯ ---------- */
+let vfPoints = [];            // {index, voltage, freq, baseFreq}
+let vfClockMax = 2200;
+let vfDragging = -1;
+let vfHover = -1;
+let vfFmax = 0;
+
+function renderVfFromClocks(clocks) {
+  const tbl = clocks?.table;
+  const curve = tbl?.type === "nvidia" ? tbl.value.gpu_vf_curve : null;
+  const range = tbl?.type === "nvidia" ? tbl.value.gpu_clock_range : null;
+  if (!curve || !curve.length) {
+    vfPoints = [];
+    const cv = document.getElementById("vfCanvas");
+    if (cv) {
+      const ctx = cv.getContext("2d");
+      cv.width = cv.clientWidth * devicePixelRatio;
+      cv.height = cv.clientHeight * devicePixelRatio;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.fillStyle = "#8b93a5"; ctx.font = "14px system-ui";
+      ctx.fillText("V/F-кривая недоступна для этой GPU", 16, cv.height / 2);
+    }
+    document.getElementById("vfTable").innerHTML = "";
+    return;
+  }
+  vfPoints = curve.map(p => ({ index: p.index, voltage: p.voltage, freq: p.freq, baseFreq: p.base_freq }));
+  vfClockMax = range ? range[1] + 50 : Math.max(...vfPoints.map(p => p.baseFreq)) + 200;
+  vfFmax = Math.max(vfClockMax, ...vfPoints.map(p => Math.max(p.freq, p.baseFreq))) + 50;
+  vfDragging = -1;
+  renderVfTable();
+  drawVf();
+  document.getElementById("vfHint").textContent =
+    `Точек: ${vfPoints.length}. Изменение частоты = смещение от базовой кривой. Потяни точку — точки справа выровняются (плоско).`;
+}
+
+function renderVfTable() {
+  const tb = document.getElementById("vfTable");
+  tb.innerHTML = `<thead><tr><th>Точка</th><th>Вольтаж, мВ</th><th>Частота, МГц</th><th>База, МГц</th></tr></thead><tbody>` +
+    vfPoints.map(p => `
+      <tr>
+        <td>${p.index}</td>
+        <td class="muted">${p.voltage}</td>
+        <td><input type="number" class="vf-freq" data-idx="${p.index}" value="${p.freq}" step="1"></td>
+        <td class="muted">${p.baseFreq}</td>
+      </tr>`).join("") + `</tbody>`;
+  tb.querySelectorAll(".vf-freq").forEach(inp => {
+    inp.addEventListener("input", () => {
+      const p = vfPoints.find(x => x.index == inp.dataset.idx);
+      if (!p) return;
+      const v = parseInt(inp.value, 10);
+      p.freq = isNaN(v) ? p.baseFreq : Math.max(0, Math.min(v, vfClockMax));
+      drawVf();
+    });
+  });
+}
+
+function drawVf() {
+  const cv = document.getElementById("vfCanvas");
+  if (!cv || !vfPoints.length) return;
+  const dpr = devicePixelRatio;
+  const w = cv.width = cv.clientWidth * dpr;
+  const h = cv.height = cv.clientHeight * dpr;
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineWidth = 1;
+
+  const padL = 46 * dpr, padR = 14 * dpr, padT = 14 * dpr, padB = 28 * dpr;
+  const vMin = vfPoints[0].voltage - 10, vMax = vfPoints[vfPoints.length - 1].voltage + 10;
+  const fMax = vfFmax;
+  const X = v => padL + (v - vMin) / (vMax - vMin) * (w - padL - padR);
+  const Y = f => h - padB - (f / fMax) * (h - padT - padB);
+
+  ctx.strokeStyle = "#262b36";
+  ctx.fillStyle = "#8b93a5";
+  ctx.font = (11 * dpr) + "px system-ui";
+  ctx.textAlign = "right";
+  for (let i = 0; i <= 5; i++) {
+    const f = Math.round(fMax * i / 5);
+    const yy = Y(f);
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
+    ctx.fillText(f + "", padL - 6 * dpr, yy + 4 * dpr);
+  }
+  ctx.textAlign = "center";
+  ctx.strokeStyle = "#262b36";
+  ctx.lineWidth = 1;
+  for (let v = Math.ceil(vMin / 100) * 100; v <= vMax; v += 100) {
+    const xx = X(v);
+    ctx.beginPath(); ctx.moveTo(xx, padT); ctx.lineTo(xx, h - padB); ctx.stroke();
+    const is900 = v === 900;
+    ctx.fillStyle = is900 ? "#fbbf24" : "#8b93a5";
+    if (is900) {
+      ctx.font = "bold " + (12 * dpr) + "px system-ui";
+      ctx.setLineDash([4 * dpr, 4 * dpr]);
+      ctx.beginPath(); ctx.moveTo(xx, padT); ctx.lineTo(xx, h - padB);
+      ctx.strokeStyle = "#fbbf24"; ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "#262b36";
+    } else {
+      ctx.font = (11 * dpr) + "px system-ui";
+    }
+    ctx.fillText((v === 900 ? "900 мВ" : v + ""), xx, h - padB + 16 * dpr);
+  }
+  ctx.textAlign = "left";
+  ctx.fillText("мВ", padL + 2, padT);
+  ctx.fillText("МГц", 4, padT);
+
+  const line = (pts, color, width, dash) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const xx = X(p.voltage), yy = Y(p.freq);
+      i === 0 ? ctx.moveTo(xx, yy) : ctx.lineTo(xx, yy);
+    });
+    ctx.strokeStyle = color; ctx.lineWidth = width * dpr;
+    ctx.setLineDash(dash || []);
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line(vfPoints.map(p => ({ voltage: p.voltage, freq: p.baseFreq })), "#3a3f4a", 1.5, [4 * dpr, 4 * dpr]);
+  line(vfPoints, "#60a5fa", 2, null);
+
+  vfPoints.forEach(p => {
+    const xx = X(p.voltage), yy = Y(p.freq);
+    ctx.beginPath(); ctx.arc(xx, yy, 4 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = p.index == vfDragging ? "#fbbf24" : "#e6e9ef";
+    ctx.fill();
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.5 * dpr; ctx.stroke();
+  });
+
+  const activeIdx = vfDragging >= 0 ? vfDragging : vfHover;
+  const readout = document.getElementById("vfReadout");
+  if (activeIdx >= 0 && vfPoints[activeIdx]) {
+    const p = vfPoints[activeIdx];
+    const xx = X(p.voltage), yy = Y(p.freq);
+    const txt = `${p.voltage} мВ · ${p.freq} МГц` + (p.freq !== p.baseFreq ? ` (база ${p.baseFreq})` : "");
+    if (readout) readout.textContent = `Точка: ${txt}`;
+    ctx.font = "bold " + (12 * dpr) + "px system-ui";
+    const tw = ctx.measureText(txt).width;
+    const bx = Math.max(padL, Math.min(xx + 12 * dpr, w - padR - tw - 14 * dpr));
+    const by = Math.max(padT, yy - 34 * dpr);
+    ctx.fillStyle = "rgba(18,21,28,0.95)";
+    ctx.strokeStyle = vfDragging >= 0 ? "#fbbf24" : "#60a5fa";
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, tw + 14 * dpr, 22 * dpr, 4 * dpr);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "left";
+    ctx.fillText(txt, bx + 7 * dpr, by + 15 * dpr);
+  } else if (readout) {
+    readout.textContent = "";
+  }
+}
+
+function vfPos(cv, e) {
+  const rect = cv.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+function vfPick(cv, px, py) {
+  const dpr = devicePixelRatio;
+  const padL = 46 * dpr, padR = 14 * dpr, padT = 14 * dpr, padB = 28 * dpr;
+  const vMin = vfPoints[0].voltage - 10, vMax = vfPoints[vfPoints.length - 1].voltage + 10;
+  const fMax = vfFmax;
+  const X = v => padL + (v - vMin) / (vMax - vMin) * (cv.width - padL - padR);
+  const Y = f => cv.height - padB - (f / fMax) * (cv.height - padT - padB);
+  let best = -1, bestD = Infinity;
+  vfPoints.forEach((p, i) => {
+    const d = Math.hypot(px * dpr - X(p.voltage), py * dpr - Y(p.freq));
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return bestD < 22 * dpr ? best : -1;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const cv = document.getElementById("vfCanvas");
+  if (!cv) return;
+  cv.addEventListener("pointerdown", e => {
+    const pos = vfPos(cv, e);
+    vfDragging = vfPick(cv, pos.x, pos.y);
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", e => {
+    const pos = vfPos(cv, e);
+    const hover = vfPick(cv, pos.x, pos.y);
+    if (vfDragging < 0) {
+      if (hover !== vfHover) { vfHover = hover; drawVf(); }
+      return;
+    }
+    const rect = cv.getBoundingClientRect();
+    const relY = e.clientY - rect.top;
+    const dpr = devicePixelRatio;
+    const padT = 14 * dpr, padB = 28 * dpr;
+    const fMax = vfFmax;
+    let f = Math.round((cv.height - padB - relY * dpr) / (cv.height - padT - padB) * fMax);
+    f = Math.max(0, Math.min(f, vfFmax));
+    const i = vfDragging;
+    const pts = vfPoints;
+    const changed = [];
+    if (document.getElementById("vfFlatten").checked) {
+      pts[i].freq = f; changed.push(i);
+      for (let j = i + 1; j < pts.length; j++) { pts[j].freq = f; changed.push(j); }
+      for (let j = i - 1; j >= 0 && pts[j].freq > f; j--) { pts[j].freq = f; changed.push(j); }
+    } else {
+      const lo = i > 0 ? pts[i - 1].freq : 0;
+      const hi = i < pts.length - 1 ? pts[i + 1].freq : vfFmax;
+      pts[i].freq = Math.max(lo, Math.min(f, hi)); changed.push(i);
+    }
+    drawVf();
+    changed.forEach(idx => {
+      const inp = document.querySelector(`.vf-freq[data-idx="${pts[idx].index}"]`);
+      if (inp) inp.value = pts[idx].freq;
+    });
+  });
+  cv.addEventListener("pointerup", () => { vfDragging = -1; });
+  cv.addEventListener("pointercancel", () => { vfDragging = -1; });
+  cv.addEventListener("pointerleave", () => { vfHover = -1; drawVf(); });
+  window.addEventListener("resize", () => drawVf());
+});
+
+function vfConfig() {
+  const cfg = JSON.parse(JSON.stringify(gpuConfig));
+  const curve = {};
+  for (const p of vfPoints) curve[p.index] = { clockspeed: p.freq, voltage: p.voltage };
+  cfg.gpu_vf_curve = curve;
+  return cfg;
+}
+
+async function saveVf() {
+  if (!gpuConfig || !vfPoints.length) return;
+  hideErrBox();
+  try {
+    if (document.getElementById("applyAll")?.checked) {
+      await applyToTargets(vfConfig());
+      showOk("Кривая применена ко всем GPU.");
+      await loadConfig();
+    } else {
+      const timer = await api("set_gpu_config", { id: currentGpu, config: vfConfig() });
+      openConfirm(timer);
+    }
+  } catch (e) {}
+}
+
+async function resetVf() {
+  if (!vfPoints.length) return;
+  for (const p of vfPoints) p.freq = p.baseFreq;
+  renderVfTable();
+  drawVf();
+  await saveVf();
+}
+
+function shiftVf() {
+  if (!vfPoints.length) return;
+  const n = Number(document.getElementById("vfShift").value);
+  if (isNaN(n)) return;
+  for (const p of vfPoints) p.freq = Math.max(0, Math.min(p.freq + n, vfFmax));
+  renderVfTable();
+  drawVf();
+}
+
+/* ---------- ПОДТВЕРЖДЕНИЕ ---------- */
+function openConfirm(seconds) {
+  const secs = Math.max(1, Number(seconds) || 5);
+  const modal = document.getElementById("confirmModal");
+  modal.style.display = "flex";
+  let left = secs;
+  document.getElementById("confirmCount").textContent = left;
+  pendingConfirm = true;
+  clearInterval(confirmTimer);
+  confirmTimer = setInterval(() => {
+    left -= 1;
+    document.getElementById("confirmCount").textContent = Math.max(0, left);
+    if (left <= 0) resolveConfirm(false);
+  }, 1000);
+}
+async function resolveConfirm(ok) {
+  clearInterval(confirmTimer);
+  document.getElementById("confirmModal").style.display = "none";
+  if (!pendingConfirm) return;
+  pendingConfirm = false;
+  try {
+    await api("confirm_pending_config", { command: ok ? "confirm" : "revert" });
+    showOk(ok ? "Настройки сохранены." : "Изменения откачены.");
+  } catch (e) {}
+  await loadConfig();
+}
+
+/* ---------- ПРОФИЛИ ---------- */
+async function loadProfiles() {
+  try {
+    const p = await api("list_profiles", { include_state: true });
+    document.getElementById("autoSwitch").checked = !!p.auto_switch;
+    const tb = document.getElementById("profilesBody");
+    tb.innerHTML = "";
+    for (const name of Object.keys(p.profiles || {})) {
+      const tr = document.createElement("tr");
+      const active = p.current_profile === name;
+      tr.innerHTML = `<td><span class="tag ${active ? "active" : ""}">${name}</span></td>
+        <td><div class="flex">
+          <button ${active ? "disabled" : ""} onclick="setProfile('${name.replace(/'/g, "\\'")}')">Активировать</button>
+          <button class="red" onclick="delProfile('${name.replace(/'/g, "\\'")}')">Удалить</button>
+        </div></td>`;
+      tb.appendChild(tr);
+    }
+  } catch (e) {}
+}
+async function setProfile(name) {
+  try { await api("set_profile", { name }); showOk(`Профиль «${name}» активирован.`); await loadProfiles(); }
+  catch (e) {}
+}
+async function delProfile(name) {
+  if (!confirm(`Удалить профиль «${name}»?`)) return;
+  try { await api("delete_profile", { name }); showOk(`Профиль «${name}» удалён.`); await loadProfiles(); }
+  catch (e) {}
+}
+async function setAutoSwitch() {
+  try { await api("set_profile", { auto_switch: document.getElementById("autoSwitch").checked }); }
+  catch (e) {}
+}
+async function createProfile() {
+  const name = document.getElementById("newProfileName").value.trim();
+  if (!name) return showErr("Укажите имя профиля");
+  try {
+    await api("create_profile", { name, base: "default" });
+    document.getElementById("newProfileName").value = "";
+    await loadProfiles();
+  } catch (e) {}
+}
+
+boot();
+</script>
+</body>
+</html>
