@@ -391,27 +391,37 @@ function renderCharts() {
 /* ---------- ИНФОРМАЦИЯ ---------- */
 async function loadInfo() {
   try {
-    const info = await api("device_info", { id: currentGpu });
+    const [info, stats] = await Promise.all([
+      api("device_info", { id: currentGpu }),
+      api("device_stats", { id: currentGpu }).catch(() => null),
+    ]);
     const list = [];
-    const apiInfo = info.api_info || {};
-    list.push(["GPU", info.drm_info?.device_name || "Unknown"]);
+    const drm = info.drm_info || {};
     const pci = info.pci_info || {};
+    list.push(["GPU", drm.device_name || pci.device_pci_info?.model || "Unknown"]);
     list.push(["Производитель", pci.subsystem_pci_info?.vendor || "—"]);
-    list.push(["Модель карты", pci.subsystem_pci_info?.model || "—"]);
-    list.push(["Драйвер", info.driver || "—"]);
-    list.push(["VBIOS", info.vbios_version || "—"]);
-    list.push(["VRAM", fmtB(apiInfo.vram_size_bytes)]);
-    list.push(["Семейство", apiInfo.family_name || "—"]);
-    list.push(["ASIC", apiInfo.asic_name || "—"]);
-    list.push(["CUDA/SM", apiInfo.cuda_cores ? fmt(apiInfo.cuda_cores) : (apiInfo.sm_count ? fmt(apiInfo.sm_count) + " SM" : "—")]);
-    list.push(["ROP", apiInfo.rop_count ? fmt(apiInfo.rop_count) : "—"]);
-    list.push(["Тип памяти", apiInfo.vram_type || "—"]);
-    list.push(["Производитель памяти", apiInfo.vram_vendor || "—"]);
-    if (info.link_info) {
-      const l = info.link_info;
-      list.push(["Шина", `${l.current_speed || "?"} GT/s, ${l.current_width ? "x" + l.current_width : "?"}`]);
+    list.push(["Модель карты", pci.subsystem_pci_info?.model || pci.device_pci_info?.model || "—"]);
+    if (info.driver) list.push(["Драйвер", info.driver]);
+    if (info.vbios_version) list.push(["VBIOS", info.vbios_version]);
+    const vramTotal = stats?.vram?.total;
+    if (vramTotal) list.push(["VRAM", fmtB(vramTotal)]);
+    if (drm.family_name) list.push(["Семейство", drm.family_name]);
+    if (drm.asic_name || pci.device_pci_info?.model) list.push(["ASIC", drm.asic_name || pci.device_pci_info.model]);
+    const compute = drm.cuda_cores ? fmt(drm.cuda_cores) + " CUDA"
+      : drm.streaming_multiprocessors ? fmt(drm.streaming_multiprocessors) + " SM"
+      : drm.compute_units ? fmt(drm.compute_units) + " CU" : null;
+    if (compute) list.push(["CUDA/SM", compute]);
+    const rop = drm.rop_info?.operations_count;
+    if (rop) list.push(["ROP", fmt(rop)]);
+    if (drm.vram_type) list.push(["Тип памяти", drm.vram_type]);
+    if (drm.vram_vendor) list.push(["Производитель памяти", drm.vram_vendor]);
+    const l = info.link_info;
+    if (l && (l.current_speed || l.current_width)) {
+      list.push(["Шина", `${l.current_speed || "?"}, x${l.current_width || "?"}`]);
     }
-    list.push(["Resizable BAR", apiInfo.resizeable_bar ? "Вкл" : "—"]);
+    if (drm.memory_info?.resizeable_bar) list.push(["Resizable BAR", "Вкл"]);
+    const vk = info.vulkan_instances?.[0];
+    if (vk?.driver?.info) list.push(["Vulkan драйвер", `${vk.driver.name} ${vk.driver.info}`]);
     if (info.flags?.length) list.push(["Флаги", info.flags.join(", ")]);
     const dl = document.getElementById("infoList");
     dl.innerHTML = "";
@@ -522,8 +532,9 @@ async function gpuTargets() {
   if (!document.getElementById("applyAll")?.checked) return [currentGpu];
   try {
     const devs = await api("list_devices");
-    const nvidia = devs.filter(d => /^10de/i.test(d.id)).map(d => d.id);
-    return nvidia.length ? nvidia : [currentGpu];
+    const pciOf = id => String(id).split("-")[0].toLowerCase();
+    const siblings = devs.filter(d => pciOf(d.id) === pciOf(currentGpu)).map(d => d.id);
+    return siblings.length ? siblings : [currentGpu];
   } catch { return [currentGpu]; }
 }
 
@@ -600,9 +611,11 @@ async function saveThermals() {
   const cfg = JSON.parse(JSON.stringify(gpuConfig));
   cfg.fan_control_enabled = document.getElementById("fanEnable").checked;
   if (cfg.fan_control_enabled) {
-    const fs = cfg.fan_control_settings || {};
+    const fs = Object.assign({ temperature_key: "edge", interval_ms: 500 }, cfg.fan_control_settings);
     fs.mode = document.getElementById("fanMode").value;
-    if (fs.mode === "static") fs.static_speed = num("fanStatic");
+    const ss = num("fanStatic");
+    if (fs.mode === "static") fs.static_speed = ss ?? 0.5;
+    else delete fs.static_speed;
     fs.spindown_delay_ms = num("fanSpin");
     fs.change_threshold = num("fanThresh");
     const curve = {};
@@ -906,7 +919,9 @@ async function resolveConfirm(ok) {
   try {
     await api("confirm_pending_config", { command: ok ? "confirm" : "revert" });
     showOk(ok ? "Настройки сохранены." : "Изменения откачены.");
-  } catch (e) {}
+  } catch (e) {
+    if (!ok && /pending/i.test(String(e.data || e))) hideErrBox();
+  }
   await loadConfig();
 }
 
