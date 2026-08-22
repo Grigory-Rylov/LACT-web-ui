@@ -2,6 +2,8 @@
 
 Веб-интерфейс для [LACT](https://github.com/ilya-zlobintsev/LACT) (Linux GPU Configuration And Monitoring Tool). Позволяет мониторить и настраивать видеокарты NVIDIA (RTX 3090 и др.) из браузера по локальной сети — без установки LACT GUI на клиенте.
 
+📊 Результаты бенчмарка см. в [BENCH-RESULT.md](BENCH-RESULT.md).
+
 ## Возможности
 
 - **Мониторинг**: карточки показателей и графики за последние ~5 минут (температуры GPU / VRAM / Hotspot, мощность, частота ядра, вентилятор).
